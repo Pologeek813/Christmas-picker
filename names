@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Secret Santa Gift Exchange</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #fce4ec; /* Light pink */
+        }
+        .message-box {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 1000;
+            max-width: 90%;
+        }
+    </style>
+</head>
+<body class="bg-red-900 text-gray-800 flex items-center justify-center min-h-screen p-4">
+
+    <div id="app-container" class="bg-white rounded-3xl shadow-2xl p-8 md:p-12 w-full max-w-4xl text-center border-4 border-white">
+
+        <h1 class="text-4xl md:text-5xl font-extrabold text-red-700 mb-4 tracking-tight">Secret Santa Gift Exchange</h1>
+        <p class="text-lg md:text-xl text-green-700 mb-8 font-semibold">Click your name to discover your recipient!</p>
+
+        <!-- Container for messages -->
+        <div id="message-container" class="mb-8">
+            <p id="status-message" class="text-lg text-red-600 font-bold hidden"></p>
+        </div>
+
+        <!-- Buttons for each child -->
+        <div id="name-buttons" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 mb-8">
+            <!-- Buttons will be dynamically generated here by JavaScript -->
+        </div>
+
+        <!-- Display box for the recipient's name -->
+        <div id="recipient-display-box" class="bg-green-700 text-white rounded-xl p-6 shadow-inner border-2 border-green-900 min-h-[120px] flex items-center justify-center transition-all duration-300 transform scale-100 opacity-100">
+            <p id="recipient-name" class="text-2xl md:text-3xl font-bold italic tracking-wide">Recipient will appear here...</p>
+        </div>
+
+        <!-- Reset Button -->
+        <div class="mt-8">
+            <button id="reset-button" class="bg-red-500 text-white font-bold py-3 px-6 rounded-full shadow-lg hover:bg-red-600 transition-colors duration-300 transform hover:scale-105 focus:outline-none focus:ring-4 focus:ring-red-300">
+                Start New Exchange
+            </button>
+        </div>
+
+    </div>
+
+    <!-- Reusable Message Modal (to avoid using alert()) -->
+    <div id="modal" class="hidden message-box bg-white rounded-2xl shadow-2xl p-8 text-center border-4 border-green-500 transform transition-transform duration-300 scale-95 opacity-0">
+        <h2 id="modal-title" class="text-2xl font-bold text-red-700 mb-4"></h2>
+        <p id="modal-message" class="text-lg text-gray-700 mb-6"></p>
+        <button onclick="closeModal()" class="bg-green-500 text-white font-bold py-2 px-6 rounded-full shadow-md hover:bg-green-600 transition-colors duration-300">
+            Got it!
+        </button>
+    </div>
+
+    <script>
+        // Array of all participants
+        const kids = ['Waylon', 'Sam', 'Emmitt', 'Kambree Ann', 'Jaxton', 'Jaiden', 'Maddi', 'Bekka', 'Karly', 'Karson', 'Tayven', 'Jovie', 'Korvin', 'Mayva', 'Scarlett', 'Brooks', 'Justin', 'Dennis', 'Clea', 'Payten', 'Kasey'];
+
+        // Define family groups. The key is the family name, and the value is an array of members.
+        // The script will use this to prevent family members from being paired.
+        // You can easily edit these groups to match your family structure.
+        const familyGroups = {
+            'FamilyA': ['Waylon', 'Dennis'],
+            'FamilyB': ['Kambree Ann', 'Jaxton', 'Sam', 'Emmitt'],
+            'FamilyC': ['Maddi', 'Karly', 'Jaiden', 'Karson', 'Bekka'],
+            'FamilyD': ['Tayven', 'Jovie', 'Korvin', 'Mayva'],
+            'FamilyE': ['Justin', 'Brooks'],
+            'FamilyF': ['Kasey'],
+            'FamilyG': ['Clea'],
+            'FamilyH': ['Scarlett']
+        };
+
+        // Create a flat map for easy lookup of a person's family
+        const familyMap = {};
+        for (const family in familyGroups) {
+            familyGroups[family].forEach(name => {
+                familyMap[name] = family;
+            });
+        }
+
+        // Elements from the DOM
+        const nameButtonsContainer = document.getElementById('name-buttons');
+        const recipientNameEl = document.getElementById('recipient-name');
+        const resetButton = document.getElementById('reset-button');
+        const modal = document.getElementById('modal');
+        const modalTitle = document.getElementById('modal-title');
+        const modalMessage = document.getElementById('modal-message');
+
+        // State variables
+        let pairings = {};
+        let selectedGivers = new Set();
+        const LOCAL_STORAGE_KEY_PAIRS = 'secretSantaPairs';
+        const LOCAL_STORAGE_KEY_SELECTED = 'selectedGivers';
+
+        // Fisher-Yates shuffle algorithm
+        function shuffleArray(array) {
+            for (let i = array.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [array[i], array[j]] = [array[j], array[i]];
+            }
+            return array;
+        }
+
+        // Creates Secret Santa pairings with family constraints.
+        // This function will retry up to 100 times to find a valid pairing
+        // that prevents givers from being paired with their family members.
+        function createPairs(participants, familyMap) {
+            let attempts = 0;
+            while (attempts < 100) {
+                const givers = shuffleArray([...participants]);
+                const availableReceivers = shuffleArray([...participants]);
+                const newPairs = {};
+                let validPairing = true;
+
+                for (const giver of givers) {
+                    let foundRecipient = false;
+                    for (let i = 0; i < availableReceivers.length; i++) {
+                        const receiver = availableReceivers[i];
+
+                        // Check the two constraints: not the same person and not in the same family
+                        if (giver !== receiver && familyMap[giver] !== familyMap[receiver]) {
+                            newPairs[giver] = receiver;
+                            availableReceivers.splice(i, 1); // Remove the recipient from the available list
+                            foundRecipient = true;
+                            break;
+                        }
+                    }
+                    if (!foundRecipient) {
+                        validPairing = false;
+                        break; // Fail this attempt, a valid pairing could not be made.
+                    }
+                }
+
+                if (validPairing) {
+                    console.log("Found valid pairings after " + (attempts + 1) + " attempts.");
+                    return newPairs;
+                }
+                attempts++;
+            }
+            // If after 100 attempts, no valid pairing is found, log an error.
+            console.error("Failed to create a valid pairing after multiple attempts. The group sizes or constraints may be impossible to satisfy.");
+            return {};
+        }
+
+        // Saves the current state to localStorage
+        function saveState() {
+            localStorage.setItem(LOCAL_STORAGE_KEY_PAIRS, JSON.stringify(pairings));
+            localStorage.setItem(LOCAL_STORAGE_KEY_SELECTED, JSON.stringify(Array.from(selectedGivers)));
+        }
+
+        // Loads state from localStorage or initializes a new game
+        function loadState() {
+            const savedPairs = localStorage.getItem(LOCAL_STORAGE_KEY_PAIRS);
+            const savedSelected = localStorage.getItem(LOCAL_STORAGE_KEY_SELECTED);
+
+            if (savedPairs && savedSelected) {
+                pairings = JSON.parse(savedPairs);
+                selectedGivers = new Set(JSON.parse(savedSelected));
+            } else {
+                // If no saved state, start a new game
+                resetGame();
+            }
+            updateUI();
+        }
+
+        // Handles the button click for a specific giver
+        function handleSelection(giverName) {
+            if (selectedGivers.has(giverName)) {
+                // Prevent duplicate selections
+                showMessage(`Sorry, ${giverName}!`, 'You have already picked your recipient for this year\'s exchange. Please remember to keep it a secret!');
+                return;
+            }
+
+            const recipient = pairings[giverName];
+            if (recipient) {
+                // Display the recipient's name and update state
+                selectedGivers.add(giverName);
+                saveState();
+                updateUI();
+                showMessage(`Congratulations, ${giverName}!`, `You are giving a gift to... <span class="font-bold text-red-600">${recipient}</span>!`, true);
+            } else {
+                showMessage('Oh no!', 'Something went wrong and your name was not found in the list. Please try resetting the game.');
+            }
+        }
+
+        // Displays the message modal
+        function showMessage(title, message, isSuccess = false) {
+            modalTitle.textContent = title;
+            modalMessage.innerHTML = message;
+            modal.classList.remove('hidden', 'scale-95', 'opacity-0');
+            modal.classList.add('scale-100', 'opacity-100');
+            if (isSuccess) {
+                modal.classList.remove('border-red-500');
+                modal.classList.add('border-green-500');
+            } else {
+                modal.classList.remove('border-green-500');
+                modal.classList.add('border-red-500');
+            }
+        }
+
+        // Hides the message modal
+        function closeModal() {
+            modal.classList.remove('scale-100', 'opacity-100');
+            modal.classList.add('scale-95', 'opacity-0');
+            setTimeout(() => {
+                modal.classList.add('hidden');
+            }, 300);
+        }
+
+        // Updates the UI based on the current state
+        function updateUI() {
+            nameButtonsContainer.innerHTML = '';
+            kids.forEach(kid => {
+                const button = document.createElement('button');
+                button.textContent = kid;
+                button.classList.add(
+                    'p-4', 'rounded-xl', 'font-bold', 'transition-all', 'duration-200', 'transform',
+                    'shadow-lg', 'focus:outline-none', 'focus:ring-4', 'focus:ring-offset-2'
+                );
+                
+                if (selectedGivers.has(kid)) {
+                    // Styles for already selected names
+                    button.classList.add('bg-gray-400', 'text-gray-200', 'cursor-not-allowed', 'shadow-inner');
+                    button.disabled = true;
+                } else {
+                    // Styles for available names
+                    button.classList.add('bg-green-600', 'text-white', 'hover:bg-green-700', 'hover:scale-105', 'focus:ring-green-300');
+                    button.onclick = () => handleSelection(kid);
+                }
+                nameButtonsContainer.appendChild(button);
+            });
+            recipientNameEl.textContent = 'Recipient will appear here...';
+        }
+
+        // Resets the entire game
+        function resetGame() {
+            // Clear local storage
+            localStorage.removeItem(LOCAL_STORAGE_KEY_PAIRS);
+            localStorage.removeItem(LOCAL_STORAGE_KEY_SELECTED);
+            // Reset state variables
+            pairings = createPairs(kids, familyMap);
+            selectedGivers = new Set();
+            // Save initial state
+            saveState();
+            // Update UI
+            updateUI();
+        }
+
+        // Add event listener for the reset button
+        resetButton.onclick = resetGame;
+
+        // Initialize the app on page load
+        document.addEventListener('DOMContentLoaded', loadState);
+
+    </script>
+</body>
+</html>
